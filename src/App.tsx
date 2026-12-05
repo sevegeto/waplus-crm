@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bot,
   CalendarClock,
+  FileText,
   Link2,
   Megaphone,
   MessageCircle,
@@ -17,6 +18,7 @@ import Conversations from '@/components/Conversations'
 import Broadcasts from '@/components/Broadcasts'
 import Scheduler from '@/components/Scheduler'
 import AutoReplies from '@/components/AutoReplies'
+import MessageTemplates from '@/components/MessageTemplates'
 import GroupLinks from '@/components/GroupLinks'
 import Settings from '@/components/Settings'
 import { supabase } from '@/lib/supabase'
@@ -26,6 +28,7 @@ import {
   getContacts,
   getConversations,
   getGroupLinks,
+  getMessageTemplates,
   getScheduledMessages,
 } from '@/lib/api'
 import type {
@@ -34,6 +37,7 @@ import type {
   Contact,
   Conversation,
   GroupLink,
+  MessageTemplate,
   ScheduledMessage,
 } from '@/lib/types'
 
@@ -44,6 +48,7 @@ type TabId =
   | 'broadcasts'
   | 'scheduler'
   | 'autoreplies'
+  | 'templates'
   | 'grouplinks'
   | 'settings'
 
@@ -54,6 +59,7 @@ const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
   { id: 'broadcasts', label: 'Difusiones', icon: Megaphone },
   { id: 'scheduler', label: 'Programador', icon: CalendarClock },
   { id: 'autoreplies', label: 'Respuestas automáticas', icon: Bot },
+  { id: 'templates', label: 'Plantillas', icon: FileText },
   { id: 'grouplinks', label: 'Enlaces de grupos', icon: Link2 },
   { id: 'settings', label: 'Ajustes', icon: Users },
 ]
@@ -72,6 +78,7 @@ export default function App() {
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([])
   const [autoReplies, setAutoReplies] = useState<AutoReply[]>([])
   const [groupLinks, setGroupLinks] = useState<GroupLink[]>([])
+  const [templates, setTemplates] = useState<MessageTemplate[]>([])
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -90,13 +97,14 @@ export default function App() {
     setRefreshing(true)
     setLoadError('')
     try {
-      const [c, conv, b, s, ar, gl] = await Promise.all([
+      const [c, conv, b, s, ar, gl, mt] = await Promise.all([
         getContacts(),
         getConversations(),
         getBroadcasts(),
         getScheduledMessages(),
         getAutoReplies(),
         getGroupLinks(),
+        getMessageTemplates(),
       ])
       setContacts(c)
       setConversations(conv)
@@ -104,6 +112,7 @@ export default function App() {
       setScheduled(s)
       setAutoReplies(ar)
       setGroupLinks(gl)
+      setTemplates(mt)
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Error al cargar los datos')
     } finally {
@@ -215,15 +224,26 @@ export default function App() {
             />
           )}
           {tab === 'conversations' && (
-            <Conversations conversations={conversations} contacts={contacts} onChanged={loadAll} />
+            <Conversations conversations={conversations} onChanged={loadAll} />
           )}
           {tab === 'broadcasts' && (
-            <Broadcasts broadcasts={broadcasts} contacts={contacts} onChanged={loadAll} />
+            <Broadcasts
+              broadcasts={broadcasts}
+              contacts={contacts}
+              templates={templates}
+              onChanged={loadAll}
+            />
           )}
           {tab === 'scheduler' && (
-            <Scheduler scheduled={scheduled} contacts={contacts} onChanged={loadAll} />
+            <Scheduler
+              scheduled={scheduled}
+              contacts={contacts}
+              templates={templates}
+              onChanged={loadAll}
+            />
           )}
           {tab === 'autoreplies' && <AutoReplies autoReplies={autoReplies} onChanged={loadAll} />}
+          {tab === 'templates' && <MessageTemplates templates={templates} onChanged={loadAll} />}
           {tab === 'grouplinks' && <GroupLinks groupLinks={groupLinks} onChanged={loadAll} />}
           {tab === 'settings' && (
             <Settings

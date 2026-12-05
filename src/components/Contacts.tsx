@@ -6,6 +6,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react'
@@ -41,10 +42,21 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
   const [importErrors, setImportErrors] = useState<string[]>([])
   const [importCount, setImportCount] = useState<number | null>(null)
 
-  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', notes: '' })
+  // Formulario de contacto
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    company: '',
+    notes: '',
+    tags: '',
+  })
   const [saving, setSaving] = useState(false)
 
+  // Importación CSV
   const [parsed, setParsed] = useState<{ name: string; phone: string }[]>([])
+
+  const [tagFilter, setTagFilter] = useState('')
 
   useEffect(() => {
     if (showImport) {
@@ -54,15 +66,20 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
     }
   }, [showImport])
 
-  const filtered = contacts.filter((c) => {
-    const q = search.toLowerCase()
-    return (
-      c.name.toLowerCase().includes(q) ||
-      c.phone.includes(q) ||
-      (c.company ?? '').toLowerCase().includes(q) ||
-      c.tags.some((t) => t.toLowerCase().includes(q))
-    )
-  })
+  const allTags = Array.from(new Set(contacts.flatMap((c) => c.tags))).sort()
+
+  const filtered = contacts
+    .filter((c) => !tagFilter || c.tags.includes(tagFilter))
+    .filter((c) => {
+      const q = search.toLowerCase()
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.phone.includes(q) ||
+        (c.company ?? '').toLowerCase().includes(q) ||
+        (c.notes ?? '').toLowerCase().includes(q) ||
+        c.tags.some((t) => t.toLowerCase().includes(q))
+      )
+    })
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
@@ -80,6 +97,10 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
           email: form.email,
           company: form.company,
           notes: form.notes,
+          tags: form.tags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
         })
       } else {
         await createContact({
@@ -88,11 +109,15 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
           email: form.email,
           company: form.company,
           notes: form.notes,
+          tags: form.tags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
         })
       }
       setShowForm(false)
       setEditing(null)
-      setForm({ name: '', phone: '', email: '', company: '', notes: '' })
+      setForm({ name: '', phone: '', email: '', company: '', notes: '', tags: '' })
       onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar')
@@ -109,6 +134,7 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
       email: c.email ?? '',
       company: c.company ?? '',
       notes: c.notes ?? '',
+      tags: c.tags.join(', '),
     })
     setShowForm(true)
   }
@@ -186,7 +212,7 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
         <button
           onClick={() => {
             setEditing(null)
-            setForm({ name: '', phone: '', email: '', company: '', notes: '' })
+            setForm({ name: '', phone: '', email: '', company: '', notes: '', tags: '' })
             setShowForm(true)
           }}
           className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700"
@@ -194,6 +220,37 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
           <Plus className="w-4 h-4" /> Nuevo contacto
         </button>
       </div>
+
+      {allTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-500 flex items-center gap-1">
+            <Tag className="w-3.5 h-3.5" /> Etiquetas:
+          </span>
+          <button
+            onClick={() => setTagFilter('')}
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              tagFilter === ''
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Todas
+          </button>
+          {allTags.map((t) => (
+            <button
+              key={t}
+              onClick={() => setTagFilter(tagFilter === t ? '' : t)}
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                tagFilter === t
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2">
@@ -208,6 +265,8 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
               <th className="px-4 py-3 font-medium">Nombre</th>
               <th className="px-4 py-3 font-medium">Teléfono</th>
               <th className="px-4 py-3 font-medium">Empresa</th>
+              <th className="px-4 py-3 font-medium">Etiquetas</th>
+              <th className="px-4 py-3 font-medium">Notas</th>
               <th className="px-4 py-3 font-medium">Etapa</th>
               <th className="px-4 py-3 font-medium">Acciones</th>
             </tr>
@@ -215,7 +274,7 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
           <tbody>
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                   No hay contactos todavía. Crea uno o importa un CSV.
                 </td>
               </tr>
@@ -225,6 +284,25 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
                 <td className="px-4 py-3 font-medium text-slate-800">{c.name || '(sin nombre)'}</td>
                 <td className="px-4 py-3 text-slate-600">{c.phone}</td>
                 <td className="px-4 py-3 text-slate-600">{c.company || '—'}</td>
+                <td className="px-4 py-3">
+                  {c.tags.length === 0 ? (
+                    <span className="text-slate-400">—</span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {c.tags.map((t) => (
+                        <span
+                          key={t}
+                          className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-xs"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-slate-600 max-w-[160px]">
+                  <span className="line-clamp-2">{c.notes || '—'}</span>
+                </td>
                 <td className="px-4 py-3">
                   <select
                     value={c.stage}
@@ -278,6 +356,7 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
         </table>
       </div>
 
+      {/* Modal nuevo/editar contacto */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
@@ -319,6 +398,12 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
                 placeholder="Empresa (opcional)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+              <input
+                value={form.tags}
+                onChange={(e) => setForm({ ...form, tags: e.target.value })}
+                placeholder="Etiquetas separadas por coma (ej. vip, mayorista)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
               <textarea
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -348,6 +433,7 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
         </div>
       )}
 
+      {/* Modal importación CSV */}
       {showImport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
