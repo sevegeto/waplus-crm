@@ -36,6 +36,18 @@ export type MessageTemplate = {
   created_at: string
 }
 
+export type AiChatbotSettings = {
+  id: string
+  enabled: boolean
+  language: string
+  role: string
+  custom_role: string
+  default_reply: string
+  knowledge_base: string
+  created_at: string
+  updated_at: string
+}
+
 export type ScheduledMessage = {
   id: string
   contact_id: string | null

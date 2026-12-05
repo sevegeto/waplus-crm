@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type {
+  AiChatbotSettings,
   AutoReply,
   Broadcast,
   Contact,
@@ -228,6 +229,47 @@ export async function updateScheduledMessage(
 export async function deleteScheduledMessage(id: string): Promise<void> {
   const { error } = await supabase.from('scheduled_messages').delete().eq('id', id)
   if (error) handleError('No se pudo eliminar el mensaje programado', error)
+}
+
+// ---------- Chatbot IA ----------
+
+export async function getAiChatbotSettings(): Promise<AiChatbotSettings | null> {
+  const { data, error } = await supabase
+    .from('ai_chatbot_settings')
+    .select('*')
+    .maybeSingle()
+  if (error) handleError('No se pudo cargar la configuración del chatbot', error)
+  return data as AiChatbotSettings | null
+}
+
+export type AiChatbotInput = {
+  enabled: boolean
+  language: string
+  role: string
+  custom_role: string
+  default_reply: string
+  knowledge_base: string
+}
+
+export async function saveAiChatbotSettings(input: AiChatbotInput): Promise<void> {
+  const current = await getAiChatbotSettings()
+  const query = current
+    ? supabase
+        .from('ai_chatbot_settings')
+        .update({ ...input, updated_at: new Date().toISOString() })
+        .eq('id', current.id)
+    : supabase.from('ai_chatbot_settings').insert(input)
+  const { error } = await query
+  if (error) handleError('No se pudo guardar la configuración del chatbot', error)
+}
+
+export async function runAiChatbot(message: string, settings: AiChatbotInput) {
+  const { data, error } = await supabase.functions.invoke('ai-chatbot', {
+    body: { message, settings },
+  })
+  if (error) handleError('No se pudo probar el chatbot', error)
+  if (!data || typeof data.reply !== 'string') throw new Error('El chatbot devolvió una respuesta inválida')
+  return data as { reply: string; mode: 'ai' | 'fallback' }
 }
 
 // ---------- Respuestas automáticas ----------

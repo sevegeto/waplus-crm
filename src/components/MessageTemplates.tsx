@@ -96,7 +96,7 @@ export default function MessageTemplates({ templates, onChanged }: Props) {
         {templates.map((t) => (
           <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-violet-50 text-violet-600">
+              <div className="p-2 rounded-lg bg-sky-50 text-sky-600">
                 <FileText className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
