@@ -1,10 +1,11 @@
 // WAPlus CRM - Conector de envío (service worker)
-// Lee mensajes pendientes de Supabase y los pone en cola para que
-// content.js los escriba y envíe dentro de WhatsApp Web.
+// Con sesión iniciada: lee difusiones y mensajes programados de TU cuenta,
+// los envía por WhatsApp Web, registra cada mensaje y genera la siguiente
+// repetición de los programados recurrentes.
 
-const DEFAULT_QUEUE_INTERVAL_MIN = 1; // cada cuánto revisa la cola
-const DEFAULT_MIN_DELAY_SEC = 25; // espera entre envíos (anti-spam)
-const DEFAULT_JITTER_SEC = 15; // variación aleatoria extra
+const DEFAULT_QUEUE_INTERVAL_MIN = 1;
+const DEFAULT_MIN_DELAY_SEC = 25;
+const DEFAULT_JITTER_SEC = 15;
 
 let cfg = {
   supabaseUrl: '',
@@ -14,6 +15,10 @@ let cfg = {
   jitterSec: DEFAULT_JITTER_SEC,
 };
 
+let session = null; // { access_token, refresh_token, expires_at, user }
+let refreshing = null; // promesa compartida para no refrescar en paralelo
+let busy = false; // evita ciclos solapados de la cola
+
 async function loadConfig() {
   const stored = await chrome.storage.local.get([
     'supabaseUrl',
@@ -21,6 +26,7 @@ async function loadConfig() {
     'queueIntervalMin',
     'minDelaySec',
     'jitterSec',
+    'authSession',
   ]);
   cfg = {
     supabaseUrl: stored.supabaseUrl || cfg.supabaseUrl,
@@ -30,6 +36,7 @@ async function loadConfig() {
     jitterSec:
       stored.jitterSec === undefined ? DEFAULT_JITTER_SEC : Number(stored.jitterSec) || 0,
   };
+  session = stored.authSession || null;
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -45,8 +52,14 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === 'queue-check') {
     await loadConfig();
-    if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) return;
-    await dispatchQueue();
+    if (!ready()) return;
+    if (busy) return;
+    busy = true;
+    try {
+      await dispatchQueue();
+    } finally {
+      busy = false;
+    }
   }
 });
 
@@ -57,25 +70,144 @@ chrome.storage.onChanged.addListener(async (_changes, area) => {
   }
 });
 
+function ready() {
+  return Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && session);
+}
+
 async function ensureAlarm() {
   await chrome.alarms.create('queue-check', {
     periodInMinutes: cfg.queueIntervalMin,
   });
 }
 
-// Consulta a Supabase (PostgREST) los mensajes pendientes y los envía a la pestaña
+// ---- Sesión (refresh del token antes de que expire) ----
+
+async function refreshSession() {
+  if (!refreshing) {
+    refreshing = (async () => {
+      try {
+        if (!session?.refresh_token) throw new Error('Sin sesión');
+        const res = await fetch(
+          `${cfg.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: cfg.supabaseAnonKey,
+              Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ refresh_token: session.refresh_token }),
+          },
+        );
+        if (!res.ok) throw new Error('Sesión expirada, vuelve a iniciar sesión');
+        const data = await res.json();
+        session = {
+          access_token: data.access_token,
+          refresh_token: data.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
+          user: data.user || session.user,
+        };
+        await chrome.storage.local.set({ authSession: session });
+        return session;
+      } finally {
+        refreshing = null;
+      }
+    })();
+  }
+  return refreshing;
+}
+
+async function authHeaders(extra = {}) {
+  // Refrescar si el token vence en menos de 1 minuto
+  if (session && session.expires_at && session.expires_at < Date.now() / 1000 + 60) {
+    await refreshSession().catch(() => {});
+  }
+  return {
+    apikey: cfg.supabaseAnonKey,
+    Authorization: `Bearer ${session?.access_token || cfg.supabaseAnonKey}`,
+    ...extra,
+  };
+}
+
+// ---- Registro de mensajes en el historial ----
+
+async function recordMessage(job, direction, source) {
+  try {
+    const res = await fetch(`${cfg.supabaseUrl}/rest/v1/whatsapp_messages`, {
+      method: 'POST',
+      headers: await authHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      }),
+      body: JSON.stringify({
+        contact_id: job.contactId || null,
+        phone: job.phone,
+        direction,
+        content: job.message,
+        source,
+      }),
+    });
+    if (!res.ok) console.error('No se pudo registrar el mensaje', await res.text());
+  } catch (e) {
+    console.error('Error registrando mensaje', e);
+  }
+}
+
+// ---- Recurrencia del programador ----
+
+function nextOccurrence(isoDate, frequency) {
+  const base = new Date(isoDate);
+  if (Number.isNaN(base.getTime())) return null;
+  const next = new Date(base);
+  if (frequency === 'diaria') next.setDate(next.getDate() + 1);
+  else if (frequency === 'semanal') next.setDate(next.getDate() + 7);
+  else if (frequency === 'mensual') next.setMonth(next.getMonth() + 1);
+  else return null;
+  return next.toISOString();
+}
+
+async function scheduleNextOccurrence(job) {
+  if (job.frequency === 'una_vez') return;
+  const nextAt = nextOccurrence(job.scheduledAt, job.frequency);
+  if (!nextAt) return;
+  try {
+    // Buscar datos completos del mensaje para clonarlo
+    const res = await fetch(
+      `${cfg.supabaseUrl}/rest/v1/scheduled_messages?id=eq.${job.scheduledId}&select=*`,
+      { headers: await authHeaders() },
+    );
+    const rows = res.ok ? await res.json() : [];
+    const original = rows[0];
+    if (!original) return;
+    const insertRes = await fetch(`${cfg.supabaseUrl}/rest/v1/scheduled_messages`, {
+      method: 'POST',
+      headers: await authHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      }),
+      body: JSON.stringify({
+        contact_id: original.contact_id,
+        content: original.content,
+        scheduled_at: nextAt,
+        frequency: original.frequency,
+        status: 'pendiente',
+      }),
+    });
+    if (!insertRes.ok) console.error('No se pudo programar la siguiente repetición');
+  } catch (e) {
+    console.error('Error programando la siguiente repetición', e);
+  }
+}
+
+// ---- Cola de envío ----
+
 async function dispatchQueue() {
-  // 1. Difusiones en estado "lista"
+  // 1. Difusiones listas: solo destinatarios pendientes (evita envíos duplicados)
   let broadcasts = [];
   try {
     const res = await fetch(
-      `${cfg.supabaseUrl}/rest/v1/broadcasts?select=id,name,message,broadcast_recipients!inner(contact_id,status,contacts(id,name,phone))&status=eq.lista`,
-      {
-        headers: {
-          apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
-        },
-      },
+      `${cfg.supabaseUrl}/rest/v1/broadcasts?select=id,message,broadcast_recipients!inner(status,contact_id,contacts(id,name,phone))&status=eq.lista&broadcast_recipients.status=eq.pendiente`,
+      { headers: await authHeaders() },
     );
     broadcasts = res.ok ? await res.json() : [];
   } catch (e) {
@@ -87,20 +219,15 @@ async function dispatchQueue() {
   try {
     const nowIso = new Date().toISOString();
     const res = await fetch(
-      `${cfg.supabaseUrl}/rest/v1/scheduled_messages?select=id,content,scheduled_at,contacts(name,phone)&status=eq.pendiente&scheduled_at=lte.${encodeURIComponent(nowIso)}`,
-      {
-        headers: {
-          apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
-        },
-      },
+      `${cfg.supabaseUrl}/rest/v1/scheduled_messages?select=id,content,frequency,scheduled_at,contacts(name,phone)&status=eq.pendiente&scheduled_at=lte.${encodeURIComponent(nowIso)}`,
+      { headers: await authHeaders() },
     );
     scheduled = res.ok ? await res.json() : [];
   } catch (e) {
     console.error('Error consultando programados', e);
   }
 
-  // Aplanar difusiones: un trabajo por destinatario
+  // Aplanar difusiones: un trabajo por destinatario pendiente
   const jobs = [];
   for (const b of broadcasts) {
     for (const rec of b.broadcast_recipients || []) {
@@ -123,6 +250,8 @@ async function dispatchQueue() {
       scheduledId: s.id,
       phone,
       message: s.content,
+      frequency: s.frequency || 'una_vez',
+      scheduledAt: s.scheduled_at,
     });
   }
 
@@ -134,8 +263,11 @@ async function dispatchQueue() {
       await sendToTab(job);
       if (job.type === 'broadcast') {
         await markBroadcastSent(job.broadcastId, job.contactId);
+        await recordMessage(job, 'saliente', 'crm');
       } else {
         await markScheduledSent(job.scheduledId);
+        await scheduleNextOccurrence(job);
+        await recordMessage(job, 'saliente', 'crm');
       }
     } catch (e) {
       console.error('Error enviando trabajo', e);
@@ -147,8 +279,9 @@ async function dispatchQueue() {
   }
 }
 
+// ---- Envío por WhatsApp Web ----
+
 async function sendToTab(job) {
-  // Buscar o crear la pestaña de WhatsApp Web
   let tabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
   let tab = tabs[0];
   if (!tab) {
@@ -193,32 +326,47 @@ function waitForTabLoad(tabId) {
 
 async function markBroadcastSent(broadcastId, contactId) {
   const res = await fetch(
-    `${cfg.supabaseUrl}/rest/v1/broadcast_recipients?broadcast_id=eq.${broadcastId}&contact_id=eq.${contactId}`,
+    `${cfg.supabaseUrl}/rest/v1/broadcast_recipients?broadcast_id=eq.${broadcastId}&contact_id=eq.${contactId}&status=eq.pendiente`,
     {
       method: 'PATCH',
-      headers: {
-        apikey: cfg.supabaseAnonKey,
-        Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+      headers: await authHeaders({
         'Content-Type': 'application/json',
         Prefer: 'return=minimal',
-      },
+      }),
       body: JSON.stringify({ status: 'enviado', sent_at: new Date().toISOString() }),
     },
   );
   if (!res.ok) throw new Error('No se pudo marcar destinatario como enviado');
+  // Si ya no quedan destinatarios pendientes, marcar la difusión como enviada
+  const check = await fetch(
+    `${cfg.supabaseUrl}/rest/v1/broadcast_recipients?select=id&broadcast_id=eq.${broadcastId}&status=eq.pendiente`,
+    { headers: await authHeaders() },
+  );
+  const pending = check.ok ? await check.json() : [];
+  if (pending.length === 0) {
+    await fetch(
+      `${cfg.supabaseUrl}/rest/v1/broadcasts?id=eq.${broadcastId}&status=eq.lista`,
+      {
+        method: 'PATCH',
+        headers: await authHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        }),
+        body: JSON.stringify({ status: 'enviada' }),
+      },
+    );
+  }
 }
 
 async function markScheduledSent(id) {
   const res = await fetch(
-    `${cfg.supabaseUrl}/rest/v1/scheduled_messages?id=eq.${id}`,
+    `${cfg.supabaseUrl}/rest/v1/scheduled_messages?id=eq.${id}&status=eq.pendiente`,
     {
       method: 'PATCH',
-      headers: {
-        apikey: cfg.supabaseAnonKey,
-        Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+      headers: await authHeaders({
         'Content-Type': 'application/json',
         Prefer: 'return=minimal',
-      },
+      }),
       body: JSON.stringify({ status: 'enviado' }),
     },
   );

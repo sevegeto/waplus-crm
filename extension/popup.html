@@ -72,6 +72,13 @@
       button:hover {
         background: #059669;
       }
+      button.secondary {
+        background: #e2e8f0;
+        color: #0f172a;
+      }
+      button.secondary:hover {
+        background: #cbd5e1;
+      }
       .hint {
         margin-top: 10px;
         font-size: 11px;
@@ -83,34 +90,87 @@
         font-size: 12px;
         margin-top: 8px;
       }
+      .error {
+        color: #dc2626;
+        font-size: 12px;
+        margin-top: 8px;
+        display: none;
+      }
+      .session {
+        display: none;
+        margin-top: 12px;
+        padding: 10px;
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        font-size: 12px;
+      }
+      .session b {
+        display: block;
+        margin-bottom: 8px;
+        word-break: break-all;
+      }
+      details {
+        margin-top: 10px;
+        font-size: 12px;
+      }
+      details summary {
+        cursor: pointer;
+        color: #475569;
+        font-weight: 500;
+      }
     </style>
   </head>
   <body>
     <h1><span class="dot" id="status-dot"></span> WAPlus CRM Conector</h1>
     <p class="desc">
-      Esta extensión envía automáticamente tus difusiones y mensajes programados desde
-      WhatsApp Web. Deja una pestaña abierta en <b>web.whatsapp.com</b> con tu sesión
-      iniciada.
+      Esta extensión envía tus difusiones y mensajes programados, y registra los chats
+      entrantes de WhatsApp Web en tu CRM. Deja una pestaña abierta en
+      <b>web.whatsapp.com</b> con tu sesión iniciada.
     </p>
-    <label for="supabaseUrl">URL de tu proyecto Supabase</label>
-    <input id="supabaseUrl" type="url" placeholder="https://xxxx.supabase.co" />
-    <label for="supabaseAnonKey">Clave pública (anon key)</label>
-    <input id="supabaseAnonKey" type="text" placeholder="eyJhbGciOi..." />
-    <div class="row">
-      <div>
-        <label for="minDelaySec">Espera entre envíos (seg.)</label>
-        <input id="minDelaySec" type="number" min="5" value="25" />
-      </div>
-      <div>
-        <label for="jitterSec">Variación aleatoria (seg.)</label>
-        <input id="jitterSec" type="number" min="0" value="15" />
-      </div>
+
+    <div id="auth-form">
+      <label for="email">Correo de tu cuenta WAPlus CRM</label>
+      <input id="email" type="email" placeholder="tu@correo.com" />
+      <label for="password">Contraseña</label>
+      <input id="password" type="password" placeholder="••••••••" />
+      <button id="login">Iniciar sesión</button>
+      <div class="error" id="auth-error"></div>
+      <details>
+        <summary>Conexión avanzada (opcional)</summary>
+        <label for="supabaseUrl">URL de tu proyecto Supabase</label>
+        <input id="supabaseUrl" type="url" placeholder="https://xxxx.supabase.co" />
+        <label for="supabaseAnonKey">Clave pública (anon key)</label>
+        <input id="supabaseAnonKey" type="text" placeholder="eyJhbGciOi..." />
+        <button id="save">Guardar conexión</button>
+        <div class="ok" id="saved" style="display: none">Guardado ✓</div>
+      </details>
     </div>
-    <button id="save">Guardar</button>
-    <div class="ok" id="saved" style="display: none">Guardado ✓</div>
+
+    <div class="session" id="session-view">
+      Sesión iniciada como <b id="session-email"></b>
+      <button class="secondary" id="logout">Cerrar sesión</button>
+    </div>
+
+    <details id="advanced-timing">
+      <summary>Velocidad de envío</summary>
+      <div class="row">
+        <div>
+          <label for="minDelaySec">Espera entre envíos (seg.)</label>
+          <input id="minDelaySec" type="number" min="5" value="25" />
+        </div>
+        <div>
+          <label for="jitterSec">Variación aleatoria (seg.)</label>
+          <input id="jitterSec" type="number" min="0" value="15" />
+        </div>
+      </div>
+      <button id="save-timing">Guardar velocidad</button>
+    </details>
+
     <p class="hint">
-      La extensión solo envía cuando tú lo pides desde el CRM (botón "Enviar") o cuando
-      llega la hora de un mensaje programado. Usa tu propia cuenta de WhatsApp.
+      Con la sesión iniciada, la extensión solo lee TU cuenta del CRM: envía difusiones y
+      mensajes programados, guarda los mensajes entrantes y ejecuta tus respuestas
+      automáticas y el chatbot IA. Usa tu propia cuenta de WhatsApp.
     </p>
     <script src="popup.js"></script>
   </body>
