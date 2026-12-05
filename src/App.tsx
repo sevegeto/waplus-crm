@@ -232,7 +232,6 @@ export default function App() {
                 await supabase.auth.signOut()
                 setSession(null)
               }}
-              contacts={contacts}
             />
           )}
         </main>
