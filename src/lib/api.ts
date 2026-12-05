@@ -1,3 +1,4 @@
+
 import { supabase } from './supabase'
 import type {
   AiChatbotSettings,
@@ -270,6 +271,160 @@ export async function runAiChatbot(message: string, settings: AiChatbotInput) {
   if (error) handleError('No se pudo probar el chatbot', error)
   if (!data || typeof data.reply !== 'string') throw new Error('El chatbot devolvió una respuesta inválida')
   return data as { reply: string; mode: 'ai' | 'fallback' }
+}
+
+// ---------- Clave de IA (secreto del usuario) ----------
+
+export async function getUserSecrets(): Promise<{ hasKey: boolean }> {
+  const { data, error } = await supabase
+    .from('user_secrets')
+    .select('deepseek_api_key')
+    .maybeSingle()
+  if (error) handleError('No se pudo cargar la configuración de IA', error)
+  return { hasKey: Boolean((data as { deepseek_api_key: string } | null)?.deepseek_api_key) }
+}
+
+export async function saveUserSecrets(deepseekApiKey: string): Promise<void> {
+  const current = await supabase
+    .from('user_secrets')
+    .select('id')
+    .maybeSingle()
+  if (current.error) handleError('No se pudo verificar la configuración de IA', current.error)
+  const query = current.data
+    ? supabase
+        .from('user_secrets')
+        .update({ deepseek_api_key: deepseekApiKey, updated_at: new Date().toISOString() })
+        .eq('id', current.data.id)
+    : supabase.from('user_secrets').insert({ deepseek_api_key: deepseekApiKey })
+  const { error } = await query
+  if (error) handleError('No se pudo guardar la clave de IA', error)
+}
+
+// ---------- Estadísticas ----------
+
+export type AnalyticsData = {
+  chatVolume: { label: string; count: number }[]
+  delivery: { label: string; sent: number; pending: number }[]
+  chatbotUsage: { label: string; ai: number; fallback: number }[]
+  responseTimes: { label: string; hours: number }[]
+  totals: {
+    conversations: number
+    sent: number
+    pending: number
+    aiReplies: number
+    fallbackReplies: number
+    avgResponseHours: number | null
+  }
+}
+
+function dayLabel(dateIso: string): string {
+  const date = new Date(dateIso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('es', { day: '2-digit', month: 'short' })
+}
+
+export async function getAnalytics(days = 14): Promise<AnalyticsData> {
+  const since = new Date()
+  since.setDate(since.getDate() - (days - 1))
+  since.setHours(0, 0, 0, 0)
+  const sinceIso = since.toISOString()
+
+  const [conversationsRes, recipientsRes, eventsRes, scheduledRes] = await Promise.all([
+    supabase.from('conversations').select('created_at, updated_at').gte('created_at', sinceIso),
+    supabase
+      .from('broadcast_recipients')
+      .select('status, sent_at, created_at')
+      .gte('created_at', sinceIso),
+    supabase
+      .from('chatbot_events')
+      .select('mode, created_at')
+      .gte('created_at', sinceIso),
+    supabase.from('scheduled_messages').select('status, sent_at, scheduled_at').gte('scheduled_at', sinceIso),
+  ])
+  if (conversationsRes.error) handleError('No se pudieron cargar las estadísticas', conversationsRes.error)
+  if (recipientsRes.error) handleError('No se pudieron cargar las estadísticas', recipientsRes.error)
+  if (eventsRes.error) handleError('No se pudieron cargar las estadísticas', eventsRes.error)
+  if (scheduledRes.error) handleError('No se pudieron cargar las estadísticas', scheduledRes.error)
+
+  const conversations = (conversationsRes.data ?? []) as { created_at: string; updated_at: string }[]
+  const recipients = (recipientsRes.data ?? []) as { status: string; sent_at: string | null; created_at: string }[]
+  const events = (eventsRes.data ?? []) as { mode: string; created_at: string }[]
+  const scheduled = (scheduledRes.data ?? []) as { status: string; sent_at: string | null; scheduled_at: string }[]
+
+  const labels: string[] = []
+  const bucketKeys: string[] = []
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const day = new Date()
+    day.setDate(day.getDate() - i)
+    labels.push(dayLabel(day.toISOString()))
+    bucketKeys.push(day.toISOString().slice(0, 10))
+  }
+  const bucketIndex = (dateIso: string) => {
+    const key = dateIso?.slice(0, 10)
+    const index = bucketKeys.indexOf(key)
+    return index
+  }
+
+  const chatVolume = bucketKeys.map((_, index) => ({ label: labels[index], count: 0 }))
+  conversations.forEach((conversation) => {
+    const index = bucketIndex(conversation.created_at)
+    if (index >= 0) chatVolume[index].count += 1
+  })
+
+  const delivery = bucketKeys.map((_, index) => ({ label: labels[index], sent: 0, pending: 0 }))
+  recipients.forEach((recipient) => {
+    const index = bucketIndex(recipient.created_at)
+    if (index < 0) return
+    if (recipient.status === 'enviado') delivery[index].sent += 1
+    else delivery[index].pending += 1
+  })
+  scheduled.forEach((message) => {
+    const index = bucketIndex(message.scheduled_at)
+    if (index < 0) return
+    if (message.status === 'enviado' || message.sent_at) delivery[index].sent += 1
+    else if (message.status === 'pendiente') delivery[index].pending += 1
+  })
+
+  const chatbotUsage = bucketKeys.map((_, index) => ({ label: labels[index], ai: 0, fallback: 0 }))
+  events.forEach((event) => {
+    const index = bucketIndex(event.created_at)
+    if (index < 0) return
+    if (event.mode === 'ai') chatbotUsage[index].ai += 1
+    else chatbotUsage[index].fallback += 1
+  })
+
+  const responseTimes = bucketKeys.map((_, index) => ({ label: labels[index], hours: 0 }))
+  let responseHoursSum = 0
+  let responseCount = 0
+  conversations.forEach((conversation) => {
+    const created = new Date(conversation.created_at).getTime()
+    const updated = new Date(conversation.updated_at).getTime()
+    if (Number.isNaN(created) || Number.isNaN(updated) || updated <= created) return
+    const hours = (updated - created) / 3_600_000
+    const index = bucketIndex(conversation.created_at)
+    if (index >= 0) responseTimes[index].hours = Math.round(hours * 10) / 10
+    responseHoursSum += hours
+    responseCount += 1
+  })
+
+  const sentTotal = recipients.filter((recipient) => recipient.status === 'enviado').length
+    + scheduled.filter((message) => message.status === 'enviado' || message.sent_at).length
+
+  return {
+    chatVolume,
+    delivery,
+    chatbotUsage,
+    responseTimes,
+    totals: {
+      conversations: conversations.length,
+      sent: sentTotal,
+      pending: recipients.filter((recipient) => recipient.status !== 'enviado').length
+        + scheduled.filter((message) => message.status === 'pendiente').length,
+      aiReplies: events.filter((event) => event.mode === 'ai').length,
+      fallbackReplies: events.filter((event) => event.mode !== 'ai').length,
+      avgResponseHours: responseCount > 0 ? Math.round((responseHoursSum / responseCount) * 10) / 10 : null,
+    },
+  }
 }
 
 // ---------- Respuestas automáticas ----------
