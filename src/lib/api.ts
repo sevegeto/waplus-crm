@@ -6,6 +6,7 @@ import type {
   ContactCard,
   Conversation,
   GroupLink,
+  MessageTemplate,
   ScheduledMessage,
 } from './types'
 
@@ -95,10 +96,27 @@ export async function deleteConversation(id: string): Promise<void> {
 export async function getBroadcasts(): Promise<Broadcast[]> {
   const { data, error } = await supabase
     .from('broadcasts')
-    .select('*, broadcast_recipients(count)')
+    .select('*, broadcast_recipients(status)')
     .order('created_at', { ascending: false })
   if (error) handleError('No se pudieron cargar las difusiones', error)
-  return (data ?? []) as Broadcast[]
+  return (data ?? []) as unknown as Broadcast[]
+}
+
+export type BroadcastStats = {
+  total: number
+  sent: number
+  pending: number
+}
+
+export async function getBroadcastStats(broadcastId: string): Promise<BroadcastStats> {
+  const { data, error } = await supabase
+    .from('broadcast_recipients')
+    .select('status')
+    .eq('broadcast_id', broadcastId)
+  if (error) handleError('No se pudieron cargar las estadísticas', error)
+  const rows = (data ?? []) as { status: string }[]
+  const sent = rows.filter((r) => r.status === 'enviado').length
+  return { total: rows.length, sent, pending: rows.length - sent }
 }
 
 export async function createBroadcast(
@@ -144,6 +162,37 @@ export async function getBroadcastRecipients(broadcastId: string) {
     .eq('broadcast_id', broadcastId)
   if (error) handleError('No se pudieron cargar los destinatarios', error)
   return data ?? []
+}
+
+// ---------- Plantillas de mensajes ----------
+
+export async function getMessageTemplates(): Promise<MessageTemplate[]> {
+  const { data, error } = await supabase
+    .from('message_templates')
+    .select('*')
+    .order('created_at', { ascending: false })
+  if (error) handleError('No se pudieron cargar las plantillas', error)
+  return (data ?? []) as MessageTemplate[]
+}
+
+export async function createMessageTemplate(
+  input: Pick<MessageTemplate, 'name' | 'content'>,
+): Promise<void> {
+  const { error } = await supabase.from('message_templates').insert(input)
+  if (error) handleError('No se pudo crear la plantilla', error)
+}
+
+export async function updateMessageTemplate(
+  id: string,
+  patch: Partial<MessageTemplate>,
+): Promise<void> {
+  const { error } = await supabase.from('message_templates').update(patch).eq('id', id)
+  if (error) handleError('No se pudo actualizar la plantilla', error)
+}
+
+export async function deleteMessageTemplate(id: string): Promise<void> {
+  const { error } = await supabase.from('message_templates').delete().eq('id', id)
+  if (error) handleError('No se pudo eliminar la plantilla', error)
 }
 
 // ---------- Mensajes programados ----------

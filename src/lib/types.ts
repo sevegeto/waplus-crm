@@ -26,7 +26,14 @@ export type Broadcast = {
   message: string
   status: string
   created_at: string
-  broadcast_recipients?: { count: number }[]
+  broadcast_recipients?: { status: string }[]
+}
+
+export type MessageTemplate = {
+  id: string
+  name: string
+  content: string
+  created_at: string
 }
 
 export type ScheduledMessage = {
