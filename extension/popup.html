@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        width: 320px;
+        font-family: system-ui, sans-serif;
+        padding: 16px;
+        background: #f8fafc;
+        color: #0f172a;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #10b981;
+      }
+      .dot.off {
+        background: #ef4444;
+      }
+      p.desc {
+        font-size: 12px;
+        color: #475569;
+        margin: 4px 0 12px;
+        line-height: 1.4;
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        font-weight: 500;
+        margin: 8px 0 3px;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      input:focus {
+        outline: 2px solid #10b981;
+        border-color: transparent;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      .row > div {
+        flex: 1;
+      }
+      button {
+        margin-top: 12px;
+        width: 100%;
+        background: #10b981;
+        border: none;
+        color: #fff;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #059669;
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 11px;
+        color: #64748b;
+        line-height: 1.4;
+      }
+      .ok {
+        color: #059669;
+        font-size: 12px;
+        margin-top: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1><span class="dot" id="status-dot"></span> WAPlus CRM Conector</h1>
+    <p class="desc">
+      Esta extensión envía automáticamente tus difusiones y mensajes programados desde
+      WhatsApp Web. Deja una pestaña abierta en <b>web.whatsapp.com</b> con tu sesión
+      iniciada.
+    </p>
+    <label for="supabaseUrl">URL de tu proyecto Supabase</label>
+    <input id="supabaseUrl" type="url" placeholder="https://xxxx.supabase.co" />
+    <label for="supabaseAnonKey">Clave pública (anon key)</label>
+    <input id="supabaseAnonKey" type="text" placeholder="eyJhbGciOi..." />
+    <div class="row">
+      <div>
+        <label for="minDelaySec">Espera entre envíos (seg.)</label>
+        <input id="minDelaySec" type="number" min="5" value="25" />
+      </div>
+      <div>
+        <label for="jitterSec">Variación aleatoria (seg.)</label>
+        <input id="jitterSec" type="number" min="0" value="15" />
+      </div>
+    </div>
+    <button id="save">Guardar</button>
+    <div class="ok" id="saved" style="display: none">Guardado ✓</div>
+    <p class="hint">
+      La extensión solo envía cuando tú lo pides desde el CRM (botón "Enviar") o cuando
+      llega la hora de un mensaje programado. Usa tu propia cuenta de WhatsApp.
+    </p>
+    <script src="popup.js"></script>
+  </body>
+</html>

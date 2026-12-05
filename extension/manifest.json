@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "WAPlus CRM - Conector de envío",
+  "description": "Conecta WhatsApp Web con WAPlus CRM: envío automático de difusiones y mensajes programados desde tu propia cuenta de WhatsApp.",
+  "version": "1.0.0",
+  "permissions": ["storage", "alarms", "scripting"],
+  "host_permissions": ["https://web.whatsapp.com/*", "https://*.supabase.co/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "WAPlus CRM Conector",
+    "default_popup": "popup.html"
+  }
+}

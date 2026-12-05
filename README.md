@@ -45,19 +45,44 @@ src/
     ├── AutoReplies.tsx      # Reglas de respuesta automática
     ├── GroupLinks.tsx       # Fusión de enlaces de grupos
     └── Settings.tsx         # Ajustes, enlaces sin contacto, cuenta
+extension/
+├── manifest.json           # Manifiesto de la extensión (MV3)
+├── background.js           # Revisa la cola y marca envíos en Supabase
+├── content.js              # Escribe y envía dentro de WhatsApp Web
+├── popup.html / popup.js   # Configuración (URL y clave de Supabase)
 ```
 
 ## Puesta en marcha
 
 1. Instala dependencias: `npm install`
-2. Configura las variables en `.env` (puedes copiar `.env.example`):
+2. Configura las variables en `.env`:
    ```
    VITE_SUPABASE_URL=tu_url_de_supabase
    VITE_SUPABASE_ANON_KEY=tu_clave_anonima
    ```
-3. Aplica la migración de base de datos en `supabase/migrations/` a tu proyecto de Supabase.
-4. Levanta en desarrollo: `npm run dev`
-5. Compila para producción: `npm run build`
+3. Levanta en desarrollo: `npm run dev`
+4. Compila para producción: `npm run build`
+
+## Extensión de Chrome (envío automático)
+
+La extensión de la carpeta `extension/` conecta WhatsApp Web con el CRM y envía solo tus difusiones y mensajes programados, sin copiar y pegar uno por uno (sin API de Meta, usando tu propia sesión de WhatsApp Web).
+
+### Instalación (modo desarrollador)
+
+1. Abre Chrome y entra a `chrome://extensions`
+2. Activa **Modo de desarrollador** (esquina superior derecha).
+3. Haz clic en **Cargar extensión sin comprimir** y selecciona la carpeta `extension/` de este proyecto.
+4. Pin la extensión en la barra, haz clic en su icono y pega:
+   - **URL de tu proyecto Supabase** (ej. `https://xxxx.supabase.co`)
+   - **Clave pública anon** (la misma de `.env`, empieza con `eyJ...`)
+5. Abre `https://web.whatsapp.com` y escanea el código QR si no tienes sesión.
+6. Deja esa pestaña abierta. ¡Listo!
+
+### ¿Cómo funciona?
+
+- Cada minuto revisa si hay **difusiones en estado "Lista"** o **mensajes programados cuya hora ya llegó**.
+- Por cada destinatario abre la conversación en WhatsApp Web, escribe el mensaje y pulsa Enviar, con una **pausa aleatoria entre envíos** (por defecto 25-40 seg) para que se vea como actividad humana y no te bloqueen.
+- Cuando envía, marca el destinatario/mensaje como "enviado" en el CRM, así no se duplica.
 
 ## Seguridad
 
