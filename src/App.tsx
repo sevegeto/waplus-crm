@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  BarChart3,
   Bell,
   Bot,
   CalendarClock,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import Auth from '@/components/Auth'
 import AiChatbot from '@/components/AiChatbot'
+import Analytics from '@/components/Analytics'
 import Dashboard from '@/components/Dashboard'
 import Contacts from '@/components/Contacts'
 import Conversations from '@/components/Conversations'
@@ -51,6 +53,7 @@ import type {
 
 type TabId =
   | 'dashboard'
+  | 'analytics'
   | 'contacts'
   | 'conversations'
   | 'broadcasts'
@@ -69,7 +72,10 @@ type NavSection = { label: string; items: NavItem[] }
 const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Principal',
-    items: [{ id: 'dashboard', label: 'Inicio', icon: Home }],
+    items: [
+      { id: 'dashboard', label: 'Inicio', icon: Home },
+      { id: 'analytics', label: 'Estadísticas', icon: BarChart3 },
+    ],
   },
   {
     label: 'Gestión',
@@ -316,6 +322,7 @@ export default function App() {
               onNavigate={(nextTab) => openTab(nextTab)}
             />
           )}
+          {tab === 'analytics' && <Analytics />}
           {tab === 'contacts' && <Contacts contacts={contacts} onChanged={loadAll} onOpenChat={(phone) => window.open(`https://wa.me/${phone}`, '_blank')} />}
           {tab === 'conversations' && <Conversations conversations={conversations} onChanged={loadAll} />}
           {tab === 'broadcasts' && <Broadcasts broadcasts={broadcasts} contacts={contacts} templates={templates} onChanged={loadAll} />}
