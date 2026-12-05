@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, Clock, Plus, Repeat, Trash2, X } from 'lucide-react'
-import type { Contact, ScheduledMessage } from '@/lib/types'
+import { CalendarClock, Clock, FileText, Plus, Repeat, Trash2, X } from 'lucide-react'
+import type { Contact, MessageTemplate, ScheduledMessage } from '@/lib/types'
 import { createScheduledMessage, deleteScheduledMessage } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
@@ -15,10 +15,11 @@ const FREQ_LABELS: Record<string, string> = {
 type Props = {
   scheduled: ScheduledMessage[]
   contacts: Contact[]
+  templates: MessageTemplate[]
   onChanged: () => void
 }
 
-export default function Scheduler({ scheduled, contacts, onChanged }: Props) {
+export default function Scheduler({ scheduled, contacts, templates, onChanged }: Props) {
   const [showForm, setShowForm] = useState(false)
   const [contactId, setContactId] = useState('')
   const [content, setContent] = useState('')
@@ -174,6 +175,26 @@ export default function Scheduler({ scheduled, contacts, onChanged }: Props) {
                   </option>
                 ))}
               </select>
+              {templates.length > 0 && (
+                <label className="flex items-center gap-2 text-sm">
+                  <FileText className="w-4 h-4 text-slate-400" />
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const t = templates.find((tpl) => tpl.id === e.target.value)
+                      if (t) setContent(t.content)
+                    }}
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="">Usar una plantilla...</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <textarea
                 value={content}
                 onChange={(e) => setContent(e.target.value)}

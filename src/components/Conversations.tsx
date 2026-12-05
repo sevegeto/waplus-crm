@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { MessageSquare, Plus, Trash2, X } from 'lucide-react'
-import type { Contact, Conversation } from '@/lib/types'
+import type { Conversation } from '@/lib/types'
 import { createConversation, deleteConversation, updateConversation } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
@@ -21,11 +21,10 @@ const STATUS_STYLES: Record<string, string> = {
 
 type Props = {
   conversations: Conversation[]
-  contacts: Contact[]
   onChanged: () => void
 }
 
-export default function Conversations({ conversations, contacts, onChanged }: Props) {
+export default function Conversations({ conversations, onChanged }: Props) {
   const [filter, setFilter] = useState<string>('todos')
   const [showForm, setShowForm] = useState(false)
   const [title, setTitle] = useState('')
