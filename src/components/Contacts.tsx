@@ -10,14 +10,25 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { Contact } from '@/lib/types'
+import type { Contact, ContactCard } from '@/lib/types'
 import {
   createContact,
   createContactsMany,
   deleteContact,
+  deleteContactCard,
+  getContactCards,
   updateContact,
+  upsertContactCard,
 } from '@/lib/api'
-import { downloadCsvTemplate, isValidPhone, parseCsvContacts, waLink } from '@/lib/utils'
+import {
+  contactsToCsv,
+  downloadCsvTemplate,
+  downloadFile,
+  formatDateTime,
+  isValidPhone,
+  parseCsvContacts,
+  waLink,
+} from '@/lib/utils'
 
 const STAGES = ['nuevo', 'seguimiento', 'cliente', 'inactivo'] as const
 const STAGE_LABELS: Record<string, string> = {
@@ -25,6 +36,13 @@ const STAGE_LABELS: Record<string, string> = {
   seguimiento: 'Seguimiento',
   cliente: 'Cliente',
   inactivo: 'Inactivo',
+}
+
+const INTEREST_LEVELS = ['bajo', 'medio', 'alto'] as const
+const INTEREST_LABELS: Record<string, string> = {
+  bajo: 'Bajo',
+  medio: 'Medio',
+  alto: 'Alto',
 }
 
 type Props = {
@@ -41,6 +59,17 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
   const [error, setError] = useState('')
   const [importErrors, setImportErrors] = useState<string[]>([])
   const [importCount, setImportCount] = useState<number | null>(null)
+
+  // Ficha ampliada (tarjeta de contacto)
+  const [detail, setDetail] = useState<Contact | null>(null)
+  const [cards, setCards] = useState<ContactCard[]>([])
+  const [cardForm, setCardForm] = useState({
+    lead_source: '',
+    follow_up_date: '',
+    interest_level: 'medio',
+    details: '',
+  })
+  const [cardSaving, setCardSaving] = useState(false)
 
   // Formulario de contacto
   const [form, setForm] = useState({
@@ -185,6 +214,81 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
     }
   }
 
+  function exportCsv() {
+    if (filtered.length === 0) return
+    const csv = contactsToCsv(
+      filtered.map((c) => ({
+        name: c.name,
+        phone: c.phone,
+        email: c.email ?? '',
+        company: c.company ?? '',
+        tags: c.tags,
+        stage: STAGE_LABELS[c.stage] ?? c.stage,
+        notes: c.notes ?? '',
+      })),
+    )
+    downloadFile('contactos_waplus.csv', csv)
+  }
+
+  async function openDetail(c: Contact) {
+    setDetail(c)
+    try {
+      const fresh = await getContactCards()
+      setCards(fresh)
+      const card = fresh.find((item) => item.contact_id === c.id)
+      setCardForm({
+        lead_source: card?.lead_source ?? '',
+        follow_up_date: card?.follow_up_date?.slice(0, 10) ?? '',
+        interest_level: card?.interest_level ?? 'medio',
+        details: card?.details ? JSON.stringify(card.details, null, 2) : '',
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al cargar la ficha')
+    }
+  }
+
+  async function handleSaveCard(e: React.FormEvent) {
+    e.preventDefault()
+    if (!detail) return
+    setCardSaving(true)
+    try {
+      let parsedDetails: Record<string, unknown> = {}
+      if (cardForm.details.trim()) {
+        try {
+          parsedDetails = JSON.parse(cardForm.details)
+        } catch {
+          parsedDetails = { nota: cardForm.details.trim() }
+        }
+      }
+      await upsertContactCard({
+        contact_id: detail.id,
+        lead_source: cardForm.lead_source || null,
+        follow_up_date: cardForm.follow_up_date || null,
+        interest_level: cardForm.interest_level,
+        details: parsedDetails,
+      })
+      setCards(await getContactCards())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al guardar la ficha')
+    } finally {
+      setCardSaving(false)
+    }
+  }
+
+  async function handleDeleteCard() {
+    if (!detail) return
+    const existing = cards.find((card) => card.contact_id === detail.id)
+    if (!existing) return
+    if (!confirm('¿Eliminar la ficha de este contacto?')) return
+    try {
+      await deleteContactCard(existing.id)
+      setCards(await getContactCards())
+      setCardForm({ lead_source: '', follow_up_date: '', interest_level: 'medio', details: '' })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al eliminar la ficha')
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -208,6 +312,14 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
           className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
         >
           <FileUp className="w-4 h-4" /> Importar CSV
+        </button>
+        <button
+          onClick={exportCsv}
+          disabled={filtered.length === 0}
+          title="Descargar los contactos filtrados como CSV"
+          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <Download className="w-4 h-4" /> Exportar CSV
         </button>
         <button
           onClick={() => {
@@ -281,7 +393,15 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
             )}
             {filtered.map((c) => (
               <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium text-slate-800">{c.name || '(sin nombre)'}</td>
+                <td className="px-4 py-3 font-medium text-slate-800">
+                  <button
+                    onClick={() => openDetail(c)}
+                    className="text-left text-emerald-700 hover:underline"
+                    title="Ver ficha del contacto"
+                  >
+                    {c.name || '(sin nombre)'}
+                  </button>
+                </td>
                 <td className="px-4 py-3 text-slate-600">{c.phone}</td>
                 <td className="px-4 py-3 text-slate-600">{c.company || '—'}</td>
                 <td className="px-4 py-3">
@@ -426,6 +546,123 @@ export default function Contacts({ contacts, onChanged, onOpenChat }: Props) {
                   className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
                 >
                   {saving ? 'Guardando...' : 'Guardar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal ficha de contacto */}
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-slate-800">Ficha de contacto</h3>
+              <button
+                onClick={() => setDetail(null)}
+                className="p-1 rounded-md text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-1 mb-4 text-sm">
+              <p className="font-medium text-slate-800">{detail.name || '(sin nombre)'}</p>
+              <p className="text-slate-600">{detail.phone}</p>
+              {detail.email && <p className="text-slate-600">{detail.email}</p>}
+              {detail.company && <p className="text-slate-600">{detail.company}</p>}
+              <p className="text-xs text-slate-400">Registrado el {formatDateTime(detail.created_at)}</p>
+              <div className="flex flex-wrap gap-1 pt-1">
+                {detail.tags.map((t) => (
+                  <span key={t} className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-xs">
+                    {t}
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2 pt-2">
+                <a
+                  href={waLink(detail.phone)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  Abrir en WhatsApp
+                </a>
+                <button
+                  onClick={() => {
+                    startEdit(detail)
+                    setDetail(null)
+                  }}
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Editar contacto
+                </button>
+              </div>
+            </div>
+            <form onSubmit={handleSaveCard} className="space-y-3 border-t border-slate-100 pt-4">
+              <p className="text-sm font-semibold text-slate-700">Ficha comercial</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-500">Origen del contacto</label>
+                  <input
+                    value={cardForm.lead_source}
+                    onChange={(e) => setCardForm({ ...cardForm, lead_source: e.target.value })}
+                    placeholder="ej. feria, referencia, anuncio"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-500">Próximo seguimiento</label>
+                  <input
+                    type="date"
+                    value={cardForm.follow_up_date}
+                    onChange={(e) => setCardForm({ ...cardForm, follow_up_date: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-slate-500">Nivel de interés</label>
+                <select
+                  value={cardForm.interest_level}
+                  onChange={(e) => setCardForm({ ...cardForm, interest_level: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {INTEREST_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {INTEREST_LABELS[level]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-500">Datos extra (texto libre o JSON)</label>
+                <textarea
+                  value={cardForm.details}
+                  onChange={(e) => setCardForm({ ...cardForm, details: e.target.value })}
+                  rows={3}
+                  placeholder="ej. compró 2 veces, prefiere mayoreo los martes"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex justify-between gap-2 pt-1">
+                {cards.some((card) => card.contact_id === detail.id) ? (
+                  <button
+                    type="button"
+                    onClick={handleDeleteCard}
+                    className="px-4 py-2 rounded-lg text-sm text-red-600 hover:bg-red-50"
+                  >
+                    Eliminar ficha
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="submit"
+                  disabled={cardSaving}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {cardSaving ? 'Guardando...' : 'Guardar ficha'}
                 </button>
               </div>
             </form>
