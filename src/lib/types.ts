@@ -84,3 +84,23 @@ export type GroupLink = {
   url: string
   created_at: string
 }
+
+export type WhatsAppMessage = {
+  id: string
+  contact_id: string | null
+  phone: string
+  direction: 'entrante' | 'saliente'
+  content: string
+  source: string
+  created_at: string
+}
+
+export type MessageThread = {
+  phone: string
+  name: string
+  contactId: string | null
+  messages: WhatsAppMessage[]
+  lastAt: string
+  lastDirection: 'entrante' | 'saliente'
+  lastContent: string
+}

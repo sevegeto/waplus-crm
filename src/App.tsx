@@ -38,6 +38,7 @@ import {
   getConversations,
   getGroupLinks,
   getMessageTemplates,
+  getMessageThreads,
   getScheduledMessages,
 } from '@/lib/api'
 import type {
@@ -48,6 +49,7 @@ import type {
   Conversation,
   GroupLink,
   MessageTemplate,
+  MessageThread,
   ScheduledMessage,
 } from '@/lib/types'
 
@@ -124,6 +126,9 @@ export default function App() {
   const [groupLinks, setGroupLinks] = useState<GroupLink[]>([])
   const [templates, setTemplates] = useState<MessageTemplate[]>([])
   const [aiSettings, setAiSettings] = useState<AiChatbotSettings | null>(null)
+  const [threads, setThreads] = useState<MessageThread[]>([])
+  const [threadsLoading, setThreadsLoading] = useState(false)
+  const [threadsError, setThreadsError] = useState('')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -167,9 +172,28 @@ export default function App() {
     }
   }, [])
 
+  const loadThreads = useCallback(async () => {
+    setThreadsLoading(true)
+    setThreadsError('')
+    try {
+      setThreads(await getMessageThreads())
+    } catch (err) {
+      setThreadsError(err instanceof Error ? err.message : 'Error al cargar los chats')
+    } finally {
+      setThreadsLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     if (session) loadAll()
   }, [session, loadAll])
+
+  useEffect(() => {
+    if (!session) return
+    loadThreads()
+    const interval = setInterval(loadThreads, 20_000)
+    return () => clearInterval(interval)
+  }, [session, loadThreads])
 
   if (loadingSession) {
     return (
@@ -324,7 +348,9 @@ export default function App() {
           )}
           {tab === 'analytics' && <Analytics />}
           {tab === 'contacts' && <Contacts contacts={contacts} onChanged={loadAll} onOpenChat={(phone) => window.open(`https://wa.me/${phone}`, '_blank')} />}
-          {tab === 'conversations' && <Conversations conversations={conversations} onChanged={loadAll} />}
+          {tab === 'conversations' && (
+            <Conversations threads={threads} loading={threadsLoading} error={threadsError} onRefresh={loadThreads} />
+          )}
           {tab === 'broadcasts' && <Broadcasts broadcasts={broadcasts} contacts={contacts} templates={templates} onChanged={loadAll} />}
           {tab === 'scheduler' && <Scheduler scheduled={scheduled} contacts={contacts} templates={templates} onChanged={loadAll} />}
           {tab === 'autoreplies' && <AutoReplies autoReplies={autoReplies} onChanged={loadAll} />}
@@ -333,6 +359,7 @@ export default function App() {
           {tab === 'integrations' && <IntegrationCenter aiEnabled={Boolean(aiSettings?.enabled)} onNavigate={(nextTab) => openTab(nextTab)} />}
           {tab === 'grouplinks' && <GroupLinks groupLinks={groupLinks} onChanged={loadAll} />}
           {tab === 'settings' && <Settings userEmail={userEmail} onSignOut={async () => { await supabase.auth.signOut(); setSession(null) }} />}
+
         </main>
       </div>
     </div>
