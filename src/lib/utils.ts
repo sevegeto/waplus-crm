@@ -72,3 +72,37 @@ export function downloadCsvTemplate(): void {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+export function downloadFile(filename: string, content: string, mime = 'text/csv;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function csvCell(value: string): string {
+  // Escapar comillas y envolver si hay separadores para mantener columnas válidas
+  const safe = value.replace(/"/g, '""')
+  return /[",;\n]/.test(safe) ? `"${safe}"` : safe
+}
+
+export function contactsToCsv(rows: Record<string, string | string[]>[]): string {
+  const headers = ['nombre', 'telefono', 'email', 'empresa', 'etiquetas', 'etapa', 'notas']
+  const lines = rows.map((row) =>
+    [
+      row.name ?? '',
+      row.phone ?? '',
+      row.email ?? '',
+      row.company ?? '',
+      Array.isArray(row.tags) ? row.tags.join(' ') : row.tags ?? '',
+      row.stage ?? '',
+      row.notes ?? '',
+    ]
+      .map((cell) => csvCell(String(cell)))
+      .join(','),
+  )
+  return [headers.join(','), ...lines].join('\n')
+}
