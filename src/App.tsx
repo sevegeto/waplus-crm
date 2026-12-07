@@ -12,6 +12,7 @@ import {
   MessageCircle,
   MessageSquare,
   Puzzle,
+  KanbanSquare,
   RefreshCw,
   Settings as SettingsIcon,
   Users,
@@ -21,6 +22,7 @@ import AiChatbot from '@/components/AiChatbot'
 import Analytics from '@/components/Analytics'
 import Dashboard from '@/components/Dashboard'
 import Contacts from '@/components/Contacts'
+import Pipeline from '@/components/Pipeline'
 import Conversations from '@/components/Conversations'
 import Broadcasts from '@/components/Broadcasts'
 import Scheduler from '@/components/Scheduler'
@@ -35,7 +37,6 @@ import {
   getAutoReplies,
   getBroadcasts,
   getContacts,
-  getConversations,
   getGroupLinks,
   getMessageTemplates,
   getMessageThreads,
@@ -46,7 +47,6 @@ import type {
   AutoReply,
   Broadcast,
   Contact,
-  Conversation,
   GroupLink,
   MessageTemplate,
   MessageThread,
@@ -57,6 +57,7 @@ type TabId =
   | 'dashboard'
   | 'analytics'
   | 'contacts'
+  | 'pipeline'
   | 'conversations'
   | 'broadcasts'
   | 'scheduler'
@@ -83,6 +84,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: 'Gestión',
     items: [
       { id: 'contacts', label: 'Contactos', icon: Users },
+      { id: 'pipeline', label: 'Pipeline', icon: KanbanSquare },
       { id: 'conversations', label: 'Conversaciones', icon: MessageSquare },
       { id: 'broadcasts', label: 'Difusiones', icon: Megaphone },
       { id: 'scheduler', label: 'Programador', icon: CalendarClock },
@@ -119,7 +121,6 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
 
   const [contacts, setContacts] = useState<Contact[]>([])
-  const [conversations, setConversations] = useState<Conversation[]>([])
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([])
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([])
   const [autoReplies, setAutoReplies] = useState<AutoReply[]>([])
@@ -147,9 +148,8 @@ export default function App() {
     setRefreshing(true)
     setLoadError('')
     try {
-      const [c, conv, b, s, ar, gl, mt, ai] = await Promise.all([
+      const [c, b, s, ar, gl, mt, ai] = await Promise.all([
         getContacts(),
-        getConversations(),
         getBroadcasts(),
         getScheduledMessages(),
         getAutoReplies(),
@@ -158,7 +158,6 @@ export default function App() {
         getAiChatbotSettings(),
       ])
       setContacts(c)
-      setConversations(conv)
       setBroadcasts(b)
       setScheduled(s)
       setAutoReplies(ar)
@@ -212,7 +211,7 @@ export default function App() {
     setTab(nextTab)
     setMobileMenuOpen(false)
   }
-  const openTasks = conversations.filter((conversation) => conversation.status !== 'resuelto').length
+  const openTasks = threads.filter((thread) => thread.lastDirection === 'entrante').length
   const pendingScheduled = scheduled.filter((item) => item.status === 'pendiente').length
 
   return (
@@ -264,7 +263,7 @@ export default function App() {
                 <div className="absolute right-0 top-12 w-72 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
                   <p className="text-sm font-semibold text-white">Actividad pendiente</p>
                   <p className="mt-1 text-xs leading-5 text-slate-400">
-                    {openTasks} conversaciones requieren atención y {pendingScheduled} mensajes están programados.
+                    {openTasks} chats esperan respuesta y {pendingScheduled} mensajes están programados.
                   </p>
                   <button
                     onClick={() => openTab(openTasks > 0 ? 'conversations' : 'scheduler')}
@@ -338,7 +337,7 @@ export default function App() {
           {tab === 'dashboard' && (
             <Dashboard
               contacts={contacts}
-              conversations={conversations}
+              threads={threads}
               broadcasts={broadcasts}
               scheduled={scheduled}
               autoReplies={autoReplies}
@@ -348,6 +347,7 @@ export default function App() {
           )}
           {tab === 'analytics' && <Analytics />}
           {tab === 'contacts' && <Contacts contacts={contacts} onChanged={loadAll} onOpenChat={(phone) => window.open(`https://wa.me/${phone}`, '_blank')} />}
+          {tab === 'pipeline' && <Pipeline contacts={contacts} onChanged={loadAll} />}
           {tab === 'conversations' && (
             <Conversations threads={threads} loading={threadsLoading} error={threadsError} onRefresh={loadThreads} />
           )}
